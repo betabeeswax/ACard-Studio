@@ -1,4 +1,5 @@
 name: Build Cardputer program (.bin)
+run-name: ACARD_BUILD_${{ inputs.request_id }}
 
 on:
   push:
@@ -9,8 +10,16 @@ on:
     paths:
       - "tools/compile_program.py"
       - ".github/workflows/acard-program.yml"
-  issues:
-    types: [opened]
+  workflow_dispatch:
+    inputs:
+      request_id:
+        description: Browser build request ID
+        required: true
+        type: string
+      program:
+        description: ACARD Studio program JSON
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -18,7 +27,7 @@ permissions:
 
 jobs:
   validate-compiler:
-    if: github.event_name != 'issues'
+    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -37,18 +46,22 @@ jobs:
           grep -q 'display.pixel' /tmp/generated_program.h
 
   build:
-    if: github.event_name == 'issues' && contains(github.event.issue.title, '[ACARD BUILD]') && (github.event.issue.author_association == 'OWNER' || github.event.issue.author_association == 'COLLABORATOR' || github.event.issue.author_association == 'MEMBER')
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - name: Save build request
         env:
-          ISSUE_BODY: ${{ github.event.issue.body }}
+          PROGRAM_JSON: ${{ inputs.program }}
         run: |
           python3 - <<'PY'
-          import os
+          import json, os
           from pathlib import Path
-          Path('/tmp/acard-build-request.md').write_text(os.environ.get('ISSUE_BODY', ''), encoding='utf-8')
+          program = json.loads(os.environ["PROGRAM_JSON"])
+          Path("/tmp/acard-build-request.md").write_text(
+              "```json\n" + json.dumps(program) + "\n```\n",
+              encoding="utf-8"
+          )
           PY
       - name: Generate native Cardputer program
         run: python3 tools/compile_program.py /tmp/acard-build-request.md firmware/main/generated_program.h
@@ -59,15 +72,17 @@ jobs:
           target: esp32s3
           path: firmware
           command: source /opt/esp/idf/export.sh && idf.py set-target esp32s3 && idf.py build
-      - name: Package flashable firmware
+      - name: Merge flashable firmware into one .bin
         run: |
           mkdir -p dist
-          cp firmware/build/bootloader/bootloader.bin dist/bootloader.bin
-          cp firmware/build/partition_table/partition-table.bin dist/partition-table.bin
-          cp firmware/build/acard_os.bin dist/acard-cardputer-adv.bin
-          printf 'Flash offsets (ESP-IDF default): bootloader 0x0, partition table 0x8000, application 0x10000\n' > dist/FLASH-ME.txt
+          python "$IDF_PATH/components/esptool_py/esptool/esptool.py" --chip esp32s3 merge_bin \
+            -o dist/acard-cardputer-adv.bin \
+            --flash_mode dio --flash_freq 40m --flash_size 8MB \
+            0x0 firmware/build/bootloader/bootloader.bin \
+            0x8000 firmware/build/partition_table/partition-table.bin \
+            0x10000 firmware/build/acard_os.bin
       - uses: actions/upload-artifact@v4
         with:
-          name: acard-cardputer-adv-firmware
-          path: dist/
+          name: acard-cardputer-adv-bin
+          path: dist/acard-cardputer-adv.bin
           if-no-files-found: error
