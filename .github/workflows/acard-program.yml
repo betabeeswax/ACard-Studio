@@ -1,0 +1,46 @@
+name: Build Cardputer program (.bin)
+
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  build:
+    if: contains(github.event.issue.title, '[ACARD BUILD]') && (github.event.issue.author_association == 'OWNER' || github.event.issue.author_association == 'COLLABORATOR' || github.event.issue.author_association == 'MEMBER')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Save build request
+        env:
+          ISSUE_BODY: ${{ github.event.issue.body }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          Path('/tmp/acard-build-request.md').write_text(os.environ.get('ISSUE_BODY', ''), encoding='utf-8')
+          PY
+      - name: Generate native Cardputer program
+        run: python3 tools/compile_program.py /tmp/acard-build-request.md firmware/main/generated_program.h
+      - name: Build firmware for Cardputer ADV
+        uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: v5.3.2
+          target: esp32s3
+          path: firmware
+          command: source /opt/esp/idf/export.sh && idf.py set-target esp32s3 && idf.py build
+      - name: Package flashable firmware
+        run: |
+          mkdir -p dist
+          cp firmware/build/bootloader/bootloader.bin dist/bootloader.bin
+          cp firmware/build/partition_table/partition-table.bin dist/partition-table.bin
+          cp firmware/build/acard_os.bin dist/acard-cardputer-adv.bin
+          printf 'Flash offsets (ESP-IDF default): bootloader 0x0, partition table 0x8000, application 0x10000\n' > dist/FLASH-ME.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: acard-cardputer-adv-firmware
+          path: dist/
+          if-no-files-found: error
