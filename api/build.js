@@ -86,7 +86,7 @@ module.exports = async function handler(req, res) {
       if (!artifact) return res.status(404).json({ error: "The .bin file could not be found for this build." });
       const zipResponse = await fetch(API + "/repos/" + REPO + "/actions/artifacts/" + artifact.id + "/zip", { headers: headers(token), redirect: "follow" });
       if (!zipResponse.ok) throw new Error("Could not retrieve the finished firmware file.");
-      const bin = extractBin(new Uint8Array(await zipResponse.arrayBuffer()));
+      const bin = extractBin(Buffer.from(await zipResponse.arrayBuffer()));
       res.setHeader("Content-Type", "application/octet-stream");
       res.setHeader("Content-Disposition", 'attachment; filename="acard-cardputer-adv.bin"');
       res.setHeader("Cache-Control", "no-store");
