@@ -16,26 +16,36 @@ async function github(url, token, options={}) {
 }
 
 function extractBin(zip) {
-  let offset = 0;
-  while (offset + 30 < zip.length) {
-    const view = new DataView(zip.buffer, zip.byteOffset + offset, zip.length - offset);
-    if (view.getUint32(0, true) !== 0x04034b50) break;
-    const method = view.getUint16(8, true);
-    const compressed = view.getUint32(18, true);
-    const nameLength = view.getUint16(26, true);
-    const extraLength = view.getUint16(28, true);
-    const name = new TextDecoder().decode(zip.subarray(offset + 30, offset + 30 + nameLength));
-    const dataStart = offset + 30 + nameLength + extraLength;
-    const dataEnd = dataStart + compressed;
+  // Read the ZIP central directory so files with data descriptors are handled correctly.
+  let eocd = -1;
+  for (let i = zip.length - 22; i >= Math.max(0, zip.length - 65557); i--) {
+    if (zip.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd < 0) throw new Error("The build download was not a valid ZIP archive.");
+  const entries = zip.readUInt16LE(eocd + 10);
+  let cursor = zip.readUInt32LE(eocd + 16);
+  for (let i = 0; i < entries; i++) {
+    if (zip.readUInt32LE(cursor) !== 0x02014b50) break;
+    const method = zip.readUInt16LE(cursor + 10);
+    const compressed = zip.readUInt32LE(cursor + 20);
+    const nameLength = zip.readUInt16LE(cursor + 28);
+    const extraLength = zip.readUInt16LE(cursor + 30);
+    const commentLength = zip.readUInt16LE(cursor + 32);
+    const localOffset = zip.readUInt32LE(cursor + 42);
+    const name = zip.subarray(cursor + 46, cursor + 46 + nameLength).toString("utf8");
     if (name.endsWith(".bin")) {
-      const data = zip.subarray(dataStart, dataEnd);
+      if (zip.readUInt32LE(localOffset) !== 0x04034b50) throw new Error("Invalid firmware ZIP entry.");
+      const localNameLength = zip.readUInt16LE(localOffset + 26);
+      const localExtraLength = zip.readUInt16LE(localOffset + 28);
+      const dataStart = localOffset + 30 + localNameLength + localExtraLength;
+      const data = zip.subarray(dataStart, dataStart + compressed);
       if (method === 0) return data;
       if (method === 8) return require("node:zlib").inflateRawSync(data);
-      throw new Error("Unknown compression used for the firmware file");
+      throw new Error("Unknown compression used for the firmware file.");
     }
-    offset = dataEnd;
+    cursor += 46 + nameLength + extraLength + commentLength;
   }
-  throw new Error("The build artifact did not contain a .bin file");
+  throw new Error("The build artifact did not contain a .bin file.");
 }
 
 module.exports = async function handler(req, res) {
