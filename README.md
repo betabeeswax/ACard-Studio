@@ -31,3 +31,14 @@ The ESP-IDF firmware also initializes the Cardputer ADV display, probes the keyb
 
 ## Run the editor
 Open `index.html` in a modern browser or host the folder on a static web server.
+
+
+## Download a Cardputer firmware build from ACARD Studio
+
+Use **Build .bin** in the editor. ACARD Studio sends the project to its server-side build endpoint, waits for the ESP-IDF build, and downloads `acard-cardputer-adv.bin` directly in the browser. The user does not need to open GitHub Actions or download an artifact ZIP.
+
+### One-time site-owner setup
+
+Add a Vercel Production environment variable named `ACARD_GITHUB_TOKEN`. It must be a fine-grained GitHub token limited to this repository with **Actions: Read and write** and **Contents: Read-only** permissions. Redeploy the Vercel project after adding it. The token is used only by the server-side API route and is never sent to the browser.
+
+GitHub Actions performs the ESP-IDF compilation behind the scenes; the browser receives one merged flashable `.bin` file.
