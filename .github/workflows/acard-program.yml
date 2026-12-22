@@ -1,6 +1,14 @@
 name: Build Cardputer program (.bin)
 
 on:
+  push:
+    paths:
+      - "tools/compile_program.py"
+      - ".github/workflows/acard-program.yml"
+  pull_request:
+    paths:
+      - "tools/compile_program.py"
+      - ".github/workflows/acard-program.yml"
   issues:
     types: [opened]
 
@@ -9,8 +17,27 @@ permissions:
   actions: write
 
 jobs:
+  validate-compiler:
+    if: github.event_name != 'issues'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check Python syntax
+        run: python3 -m py_compile tools/compile_program.py
+      - name: Test native code generation
+        run: |
+          cat > /tmp/sample-build.md <<'EOF'
+          ```json
+          {"name":"Compiler test","blocks":[{"label":"show text","value":"Hello Cardputer"},{"label":"wait","value":"2 seconds"},{"label":"draw pixel","value":"x: 10, y: 12"}]}
+          ```
+          EOF
+          python3 tools/compile_program.py /tmp/sample-build.md /tmp/generated_program.h
+          grep -q 'display.text' /tmp/generated_program.h
+          grep -q 'vTaskDelay' /tmp/generated_program.h
+          grep -q 'display.pixel' /tmp/generated_program.h
+
   build:
-    if: contains(github.event.issue.title, '[ACARD BUILD]') && (github.event.issue.author_association == 'OWNER' || github.event.issue.author_association == 'COLLABORATOR' || github.event.issue.author_association == 'MEMBER')
+    if: github.event_name == 'issues' && contains(github.event.issue.title, '[ACARD BUILD]') && (github.event.issue.author_association == 'OWNER' || github.event.issue.author_association == 'COLLABORATOR' || github.event.issue.author_association == 'MEMBER')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
