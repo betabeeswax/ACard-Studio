@@ -78,6 +78,8 @@ class Display {
   }
 };
 
+#include "generated_program.h"
+
 class Hardware {
  public:
   esp_err_t beginI2C(){
@@ -153,5 +155,8 @@ extern "C" void app_main(void){
   display.fill(0x0000);display.text(5,24,"ACARD OS",0x07FF,0x0000,2);display.text(5,52,"BOOTING NATIVE CORE",0xFFFF);
   display.text(5,70,"RUNNING BENCHMARKS...",0xFFE0);vTaskDelay(pdMS_TO_TICKS(350));
   runBenchmarks();renderHome(keyboard,imu,codec);
+  ESP_LOGI(TAG,"Starting compiled ACARD Studio program");
+  run_user_program(display);
+  ESP_LOGI(TAG,"ACARD Studio program finished");
   while(true){vTaskDelay(pdMS_TO_TICKS(1000));}
 }
